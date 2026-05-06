@@ -22,6 +22,20 @@ struct ContentView: View {
                     ) {
                         store.selectedSection = .all
                     }
+
+                    SidebarButtonView(
+                        selection: .weeklyReview,
+                        currentSelection: store.selectedSection
+                    ) {
+                        store.selectedSection = .weeklyReview
+                    }
+
+                    SidebarButtonView(
+                        selection: .importCenter,
+                        currentSelection: store.selectedSection
+                    ) {
+                        store.selectedSection = .importCenter
+                    }
                 }
 
                 Section("Modules") {
@@ -43,6 +57,10 @@ struct ContentView: View {
                     TodayOverviewView { item in
                         editingItem = item
                     }
+                } else if store.selectedSection == .weeklyReview {
+                    WeeklyReviewView()
+                } else if store.selectedSection == .importCenter {
+                    ImportCenterView()
                 } else {
                     ChecklistDetailView { item in
                         editingItem = item

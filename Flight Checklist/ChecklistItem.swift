@@ -33,6 +33,8 @@ enum TimePeriod: String, CaseIterable, Codable, Hashable, Identifiable {
 enum SidebarSelection: Hashable, Identifiable {
     case today
     case all
+    case importCenter
+    case weeklyReview
     case module(ChecklistModule)
 
     var id: String {
@@ -41,6 +43,10 @@ enum SidebarSelection: Hashable, Identifiable {
             return "today"
         case .all:
             return "all"
+        case .importCenter:
+            return "import"
+        case .weeklyReview:
+            return "weekly-review"
         case .module(let module):
             return module.id
         }
@@ -52,6 +58,10 @@ enum SidebarSelection: Hashable, Identifiable {
             return "今日总览 / Today Overview"
         case .all:
             return "全部 / All"
+        case .importCenter:
+            return "导入 / Import Center"
+        case .weeklyReview:
+            return "每周复盘 / Weekly Review"
         case .module(let module):
             return module.rawValue
         }
@@ -63,6 +73,10 @@ enum SidebarSelection: Hashable, Identifiable {
             return "checklist.checked"
         case .all:
             return "tray.full"
+        case .importCenter:
+            return "square.and.arrow.down"
+        case .weeklyReview:
+            return "calendar.badge.clock"
         case .module(let module):
             return module.systemImage
         }

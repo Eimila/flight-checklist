@@ -61,9 +61,36 @@ final class ChecklistStore: ObservableObject {
         items.removeAll { $0.id == item.id }
     }
 
+    func importItems(from url: URL) throws -> Int {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let data = try Data(contentsOf: url)
+        let importedItems: [ChecklistItem]
+
+        switch url.pathExtension.lowercased() {
+        case "json":
+            importedItems = try Self.decodeJSONItems(from: data)
+        case "csv":
+            let text = String(decoding: data, as: UTF8.self)
+            importedItems = try Self.decodeCSVItems(from: text)
+        default:
+            throw ImportError.unsupportedFileType
+        }
+
+        items.append(contentsOf: importedItems)
+        return importedItems.count
+    }
+
     var filteredItems: [ChecklistItem] {
         switch selectedSection {
         case .today, .all:
+            return items
+        case .importCenter, .weeklyReview:
             return items
         case .module(let module):
             return items.filter { $0.module == module }
@@ -168,6 +195,28 @@ final class ChecklistStore: ObservableObject {
         )
     }
 
+    var weeklyReview: WeeklyReview {
+        let weekInterval = Calendar.current.dateInterval(of: .weekOfYear, for: Date())
+        let weekItems = items.filter { item in
+            guard let weekInterval else { return false }
+            return weekInterval.contains(item.date)
+        }
+
+        let completedItems = weekItems.filter(\.completed)
+        let moduleCounts = Dictionary(grouping: weekItems, by: \.module)
+            .mapValues(\.count)
+        let riskCount = weekItems.filter { $0.module == .physicalHealth && $0.isRiskItem }.count
+        let completedRiskCount = weekItems.filter { $0.module == .physicalHealth && $0.isRiskItem && $0.completed }.count
+
+        return WeeklyReview(
+            totalCount: weekItems.count,
+            completedCount: completedItems.count,
+            moduleCounts: moduleCounts,
+            riskCount: riskCount,
+            completedRiskCount: completedRiskCount
+        )
+    }
+
     private func saveItems() {
         do {
             try FileManager.default.createDirectory(
@@ -180,6 +229,10 @@ final class ChecklistStore: ObservableObject {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             let data = try encoder.encode(items)
             try data.write(to: fileURL, options: [.atomic])
+            WidgetSnapshotStore.save(
+                completionPercent: todayCompletionPercent,
+                focusItems: currentPeriodItems
+            )
         } catch {
             assertionFailure("Failed to save checklist items: \(error.localizedDescription)")
         }
@@ -197,6 +250,106 @@ final class ChecklistStore: ObservableObject {
             assertionFailure("Failed to load checklist items: \(error.localizedDescription)")
             return nil
         }
+    }
+
+    private static func decodeJSONItems(from data: Data) throws -> [ChecklistItem] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        if let items = try? decoder.decode([ChecklistItem].self, from: data) {
+            return items
+        }
+
+        let importItems = try decoder.decode([ImportChecklistItem].self, from: data)
+        return importItems.map(\.checklistItem)
+    }
+
+    private static func decodeCSVItems(from text: String) throws -> [ChecklistItem] {
+        let rows = parseCSV(text)
+        guard let header = rows.first else { return [] }
+
+        let normalizedHeader = header.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        let dataRows = rows.dropFirst()
+
+        return try dataRows.compactMap { row in
+            guard row.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+                return nil
+            }
+
+            func value(_ names: String...) -> String? {
+                for name in names {
+                    if let index = normalizedHeader.firstIndex(of: name.lowercased()), row.indices.contains(index) {
+                        let trimmed = row[index].trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !trimmed.isEmpty {
+                            return trimmed
+                        }
+                    }
+                }
+                return nil
+            }
+
+            guard
+                let module = ChecklistModule.importValue(value("module", "模块")),
+                let title = value("title", "task", "事项", "标题")
+            else {
+                throw ImportError.invalidCSV
+            }
+
+            let date = Date.importValue(value("date", "dueDate", "日期")) ?? Date()
+            let timePeriod = TimePeriod.importValue(value("timePeriod", "period", "时间段")) ?? .morning
+            let isRiskItem = Bool.importValue(value("isRiskItem", "risk", "风险项")) ?? false
+            let completed = Bool.importValue(value("completed", "done", "完成")) ?? false
+
+            return ChecklistItem(
+                module: module,
+                title: title,
+                completed: completed,
+                isRiskItem: isRiskItem,
+                date: date,
+                timePeriod: timePeriod
+            )
+        }
+    }
+
+    private static func parseCSV(_ text: String) -> [[String]] {
+        var rows: [[String]] = []
+        var row: [String] = []
+        var field = ""
+        var isInsideQuotes = false
+        var index = text.startIndex
+
+        while index < text.endIndex {
+            let character = text[index]
+
+            if character == "\"" {
+                let nextIndex = text.index(after: index)
+                if isInsideQuotes, nextIndex < text.endIndex, text[nextIndex] == "\"" {
+                    field.append("\"")
+                    index = nextIndex
+                } else {
+                    isInsideQuotes.toggle()
+                }
+            } else if character == ",", !isInsideQuotes {
+                row.append(field)
+                field = ""
+            } else if character == "\n", !isInsideQuotes {
+                row.append(field)
+                rows.append(row)
+                row = []
+                field = ""
+            } else if character != "\r" {
+                field.append(character)
+            }
+
+            index = text.index(after: index)
+        }
+
+        if !field.isEmpty || !row.isEmpty {
+            row.append(field)
+            rows.append(row)
+        }
+
+        return rows
     }
 
     private static var defaultFileURL: URL {
