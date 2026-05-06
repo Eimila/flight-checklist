@@ -1,17 +1,14 @@
-//
-//  Flight_ChecklistApp.swift
-//  Flight Checklist
-//
-//  Created by keyan lin on 17/4/2026.
-//
-
 import SwiftUI
 
 @main
-struct Flight_ChecklistApp: App {
+struct FlightChecklistApp: App {
+    @StateObject private var store = ChecklistStore()
+
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environmentObject(store)
+                .frame(minWidth: 1100, minHeight: 760)
         }
     }
 }
